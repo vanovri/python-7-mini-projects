@@ -135,10 +135,8 @@ sequenceDiagram
 ## 5. Running & Verifying Tests Locally
 
 ```powershell
-Set-Location 'C:\Users\ardhy\.gemini\antigravity\scratch\python-7-mini-projects'
-
-# Run the entire pytest suite (baseline + comprehensive isolated unit & integration tests)
-& 'C:\Python314\python.exe' -m pytest -q
+# From the repository root:
+python -m pytest -q
 ```
 
 The launcher currently has an app.py import collision in its expense branch. API failures propagate from the chatbot and can leave pending user history, while missing keys select its deterministic local reply mode. Weather fallback still requires network access. File-organizer watch mode operates on created events and has a producer-completion race. These current limitations are detailed in TECH_DEBT.md.
