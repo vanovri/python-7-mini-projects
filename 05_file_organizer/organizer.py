@@ -88,15 +88,32 @@ class AutoOrganizeHandler(FileSystemEventHandler):
         super().__init__()
         self.watch_dir = Path(watch_dir)
 
-    def on_created(self, event):
-        if event.is_directory:
+    def _organize_event_path(self, path) -> None:
+        src_path = Path(path)
+        if src_path.suffix.lower() in {".crdownload", ".part", ".tmp"}:
             return
-        src_path = Path(event.src_path)
-        if src_path.parent.resolve() == self.watch_dir.resolve():
-            time.sleep(0.1)
+        if src_path.parent.resolve() != self.watch_dir.resolve():
+            return
+        time.sleep(0.1)
+        try:
             res = organize_single_file(src_path, self.watch_dir)
-            if res:
-                print(f"  [Watchdog] Auto-moved {res['file']} -> {res['destination']}")
+        except OSError as exc:
+            print(f"  [Watchdog] Deferred {src_path.name}: {exc}")
+            return
+        if res:
+            print(f"  [Watchdog] Auto-moved {res['file']} -> {res['destination']}")
+
+    def on_created(self, event):
+        if not event.is_directory:
+            self._organize_event_path(event.src_path)
+
+    def on_modified(self, event):
+        if not event.is_directory:
+            self._organize_event_path(event.src_path)
+
+    def on_moved(self, event):
+        if not event.is_directory:
+            self._organize_event_path(event.dest_path)
 
 
 def watch_folder(folder_path: Path, duration_seconds: float | None = None) -> None:

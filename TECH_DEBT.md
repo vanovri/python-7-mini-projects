@@ -1,5 +1,14 @@
 # Python 7 mini projects technical debt
 
+## Quality-pass resolutions (2026-12-22)
+
+- `dashboard.py` now loads the expense app by exact file path and uses the current month for budget alerts.
+- `ChatSession.send_message` now retains history only after a successful reply and closes live clients.
+- The quiz GUI rebuilds radio widgets for every question.
+- Watch mode now skips partial-download suffixes and handles created, modified, and moved events.
+
+The SQLite and remaining watch-race proposals below are historical design notes. Applied quality-pass changes should be validated with the test suite rather than reapplying these diffs.
+
 Reviewed 2026-11-08 against current source. Exact 1-based source locations appear below. All diffs are complete proposals, not applied edits. This documentation-only crosscheck does not assert GUI or live-provider execution.
 
 ## 1. Resolve the expense app explicitly and show the current budget month

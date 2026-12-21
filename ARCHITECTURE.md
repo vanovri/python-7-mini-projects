@@ -139,4 +139,4 @@ sequenceDiagram
 python -m pytest -q
 ```
 
-The launcher currently has an app.py import collision in its expense branch. API failures propagate from the chatbot and can leave pending user history, while missing keys select its deterministic local reply mode. Weather fallback still requires network access. File-organizer watch mode operates on created events and has a producer-completion race. These current limitations are detailed in TECH_DEBT.md.
+The expense branch loads `01_expense_tracker/app.py` by exact file path and reports the active calendar month. Chat provider failures leave session history unchanged. Weather fallback still requires network access. File-organizer watch mode skips partial-download suffixes and also handles modified and renamed files, but it does not guarantee arbitrary producer completion; those remaining race conditions are documented in TECH_DEBT.md.

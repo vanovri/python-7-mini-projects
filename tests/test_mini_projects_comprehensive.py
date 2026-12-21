@@ -312,6 +312,28 @@ class TestProject05FileOrganizer:
         assert (work / "Docs" / "report.PDF").read_text(encoding="utf-8") == "v1"
         assert (work / "Docs" / "report_1.PDF").read_text(encoding="utf-8") == "v2"
 
+    def test_watch_handler_defers_partial_files_and_handles_rename(self, tmp_path: Path, monkeypatch):
+        work = tmp_path / "downloads"
+        work.mkdir()
+        partial = work / "report.pdf.crdownload"
+        partial.write_text("partial", encoding="utf-8")
+        handler = organizer.AutoOrganizeHandler(work)
+        monkeypatch.setattr(organizer.time, "sleep", lambda _seconds: None)
+
+        class Event:
+            def __init__(self, path):
+                self.is_directory = False
+                self.src_path = str(path)
+                self.dest_path = str(path)
+
+        handler.on_created(Event(partial))
+        assert partial.exists()
+
+        final = work / "report.pdf"
+        partial.rename(final)
+        handler.on_moved(Event(final))
+        assert (work / "Docs" / "report.pdf").exists()
+
 
 # ---------------------------------------------------------------------------
 # 06. Web Scraper (Offline BS4 Parsers for Quotes, Books, HN & CSV Export)
@@ -415,3 +437,29 @@ class TestProject07AIChatbot:
         saved = json.loads(out_json.read_text(encoding="utf-8"))
         assert len(saved) == 2
         assert saved[1]["content"] == "Mocked Claude response!"
+
+    def test_failed_live_reply_does_not_commit_user_history_or_leave_failed_turns(self, monkeypatch):
+        created = []
+
+        class FailingAnthropic:
+            def __init__(self, api_key: str):
+                self.closed = False
+                self.messages = SimpleNamespace(create=self._create)
+                created.append(self)
+
+            def _create(self, **kwargs):
+                raise RuntimeError("provider unavailable")
+
+            def close(self):
+                self.closed = True
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-failure-test")
+        monkeypatch.setattr(chatbot, "Anthropic", FailingAnthropic)
+        session = chatbot.ChatSession()
+
+        with pytest.raises(RuntimeError, match="provider unavailable"):
+            session.send_message("This turn must not be retained")
+
+        assert session.history == []
+        assert len(created) == 1
+        assert created[0].closed is True

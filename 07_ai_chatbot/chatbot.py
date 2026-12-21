@@ -21,26 +21,32 @@ class ChatSession:
         self.history: List[Dict[str, str]] = []
 
     def send_message(self, user_message: str) -> str:
-        self.history.append({"role": "user", "content": user_message})
+        pending = [*self.history, {"role": "user", "content": user_message}]
         api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
 
         if api_key and api_key != "your_anthropic_api_key_here":
             client = Anthropic(api_key=api_key)
-            response = client.messages.create(
-                model=self.model,
-                max_tokens=1024,
-                system=self.system_prompt,
-                messages=self.history,
-            )
-            reply = response.content[0].text
+            try:
+                response = client.messages.create(
+                    model=self.model,
+                    max_tokens=1024,
+                    system=self.system_prompt,
+                    messages=pending,
+                )
+                reply = response.content[0].text
+            finally:
+                close = getattr(client, "close", None)
+                if callable(close):
+                    close()
         else:
-            reply = self._local_smart_reply(user_message)
+            reply = self._local_smart_reply(user_message, history=pending)
 
-        self.history.append({"role": "assistant", "content": reply})
+        self.history = [*pending, {"role": "assistant", "content": reply}]
         return reply
 
-    def _local_smart_reply(self, user_message: str) -> str:
-        user_turns = [m["content"] for m in self.history if m["role"] == "user"]
+    def _local_smart_reply(self, user_message: str, history=None) -> str:
+        history = self.history if history is None else history
+        user_turns = [m["content"] for m in history if m["role"] == "user"]
         lower_msg = user_message.lower()
         if "remember" in lower_msg or "my name" in lower_msg or "what did i" in lower_msg:
             prev = user_turns[:-1]
@@ -51,7 +57,7 @@ class ChatSession:
                 )
         return (
             f"[Claude SDK Ready | Turn #{len(user_turns)}] Received: \"{user_message}\". "
-            f"(Set ANTHROPIC_API_KEY in .env for live Claude API calls; conversation history has {len(self.history)} messages.)"
+            f"(Set ANTHROPIC_API_KEY in .env for live Claude API calls; conversation history has {len(history)} messages.)"
         )
 
     def clear(self) -> None:

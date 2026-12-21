@@ -1,4 +1,5 @@
 import sys
+import importlib.util
 from pathlib import Path
 from datetime import date
 import streamlit as st
@@ -50,7 +51,13 @@ project_choice = st.sidebar.radio(
 )
 
 if project_choice.startswith("01"):
-    from app import generate_charts
+    expense_app_path = ROOT / "01_expense_tracker" / "app.py"
+    expense_spec = importlib.util.spec_from_file_location("expense_app", expense_app_path)
+    if expense_spec is None or expense_spec.loader is None:
+        raise ImportError(f"Could not load expense app from {expense_app_path}")
+    expense_app = importlib.util.module_from_spec(expense_spec)
+    expense_spec.loader.exec_module(expense_app)
+    generate_charts = expense_app.generate_charts
 
     init_db()
     seed_sample_data()
@@ -67,7 +74,7 @@ if project_choice.startswith("01"):
                 add_expense(str(d), cat, amt, desc)
                 st.rerun()
     with c2:
-        for alert in check_budget_alerts("2026-10"):
+        for alert in check_budget_alerts(date.today().strftime("%Y-%m")):
             st.metric(
                 f"{alert['category']} ({alert['status']})",
                 f"${alert['spent']:.2f} / ${alert['limit']:.2f}",

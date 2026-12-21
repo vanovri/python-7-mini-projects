@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 import pandas as pd
@@ -24,7 +25,7 @@ def get_connection(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS expenses (
@@ -55,7 +56,7 @@ def add_expense(
     db_path: Path = DEFAULT_DB_PATH,
 ) -> int:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.execute(
             "INSERT INTO expenses (date, category, amount, description) VALUES (?, ?, ?, ?)",
             (date, category, float(amount), description),
@@ -66,7 +67,7 @@ def add_expense(
 
 def delete_expense(expense_id: int, db_path: Path = DEFAULT_DB_PATH) -> bool:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
         conn.commit()
         return cursor.rowcount > 0
@@ -76,7 +77,7 @@ def set_budget(
     category: str, monthly_limit: float, db_path: Path = DEFAULT_DB_PATH
 ) -> None:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         conn.execute(
             """
             INSERT INTO budgets (category, monthly_limit)
@@ -92,7 +93,7 @@ def get_expenses_df(
     month_prefix: Optional[str] = None, db_path: Path = DEFAULT_DB_PATH
 ) -> pd.DataFrame:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         if month_prefix:
             query = "SELECT id, date, category, amount, description FROM expenses WHERE strftime('%Y-%m', date) = ? ORDER BY date DESC, id DESC"
             df = pd.read_sql_query(query, conn, params=(month_prefix,))
@@ -106,7 +107,7 @@ def get_category_summary(
     month_prefix: Optional[str] = None, db_path: Path = DEFAULT_DB_PATH
 ) -> pd.DataFrame:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         if month_prefix:
             query = """
                 SELECT category, COUNT(*) as count, ROUND(SUM(amount), 2) as total
@@ -127,7 +128,7 @@ def get_category_summary(
 
 def get_monthly_totals(db_path: Path = DEFAULT_DB_PATH) -> pd.DataFrame:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         query = """
             SELECT strftime('%Y-%m', date) as month, ROUND(SUM(amount), 2) as total
             FROM expenses
@@ -141,7 +142,7 @@ def check_budget_alerts(
     month_prefix: str, db_path: Path = DEFAULT_DB_PATH
 ) -> List[Dict[str, Any]]:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT b.category, b.monthly_limit, COALESCE(SUM(e.amount), 0) as spent
@@ -176,9 +177,10 @@ def check_budget_alerts(
 
 def seed_sample_data(db_path: Path = DEFAULT_DB_PATH) -> int:
     init_db(db_path)
-    df = get_expenses_df(db_path=db_path)
-    if not df.empty:
-        return len(df)
+    with closing(get_connection(db_path)) as conn:
+        existing = int(conn.execute("SELECT COUNT(*) FROM expenses").fetchone()[0])
+    if existing:
+        return existing
     samples = [
         ("2026-09-05", "Housing & Utilities", 450.00, "Apartment rent & electricity"),
         ("2026-09-12", "Food & Dining", 85.50, "Weekly groceries"),

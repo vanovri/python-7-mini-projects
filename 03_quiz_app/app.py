@@ -43,10 +43,6 @@ def run_tkinter_gui() -> None:
     options_frame = ttk.Frame(root)
     options_frame.pack(fill="x", pady=6)
     radio_buttons = []
-    for _ in range(4):
-        rb = ttk.Radiobutton(options_frame, text="", variable=choice_var, value="")
-        rb.pack(anchor="w", pady=4)
-        radio_buttons.append(rb)
 
     ttk.Label(
         root, textvariable=feedback_var, font=("Segoe UI", 10, "italic"), wraplength=500
@@ -67,8 +63,13 @@ def run_tkinter_gui() -> None:
         )
         question_var.set(q["question"])
         choice_var.set("")
-        for idx, opt in enumerate(q["options"]):
-            radio_buttons[idx].config(text=opt, value=opt)
+        for rb in radio_buttons:
+            rb.destroy()
+        radio_buttons.clear()
+        for opt in q["options"]:
+            rb = ttk.Radiobutton(options_frame, text=opt, variable=choice_var, value=opt)
+            rb.pack(anchor="w", pady=4)
+            radio_buttons.append(rb)
 
     def on_submit():
         selected = choice_var.get()

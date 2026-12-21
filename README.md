@@ -33,7 +33,7 @@ streamlit run dashboard.py
 
 ### 4. Run Automated Tests
 ```bash
-pytest -v
+python -m pytest -q
 ```
 
 ## Sample Chart Output (Project 01: Expense Tracker)
