@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import shutil
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +19,7 @@ from types import SimpleNamespace
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+from watchdog.events import FileModifiedEvent
 
 ROOT = Path(__file__).resolve().parent.parent
 for subdir in [
@@ -334,6 +338,66 @@ class TestProject05FileOrganizer:
         handler.on_moved(Event(final))
         assert (work / "Docs" / "report.pdf").exists()
 
+    def test_watch_handler_waits_for_a_file_in_use_and_leaves_no_partial_copy(self, tmp_path: Path, monkeypatch):
+        movie = tmp_path / "movie.mp4"
+        movie.write_text("first part", encoding="utf-8")
+        handler = organizer.AutoOrganizeHandler(tmp_path)
+        monkeypatch.setattr(organizer.time, "sleep", lambda _seconds: None)
+
+        def in_use(_source, _target):
+            raise PermissionError(13, "another program writes this file")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(Path, "rename", in_use)
+            handler.on_created(SimpleNamespace(is_directory=False, src_path=str(movie)))
+            handler.retry_files_in_use()
+        assert movie.exists()
+        assert list((tmp_path / "Videos").iterdir()) == []
+
+        movie.write_text("first part, last part", encoding="utf-8")
+        handler.retry_files_in_use()
+        assert [f.name for f in (tmp_path / "Videos").iterdir()] == ["movie.mp4"]
+        assert (tmp_path / "Videos" / "movie.mp4").read_text(encoding="utf-8") == "first part, last part"
+        assert handler.files_in_use == set()
+
+    def test_watch_handler_does_not_move_an_existing_file_that_changes(self, tmp_path: Path):
+        thesis = tmp_path / "thesis.docx"
+        thesis.write_text("version 1", encoding="utf-8")
+        handler = organizer.AutoOrganizeHandler(tmp_path)
+        handler.dispatch(FileModifiedEvent(str(thesis)))
+        handler.retry_files_in_use()
+        assert thesis.exists()
+
+    def test_watch_loop_retries_a_file_in_use(self, tmp_path: Path, monkeypatch):
+        song = tmp_path / "song.mp3"
+        song.write_text("complete", encoding="utf-8")
+
+        class FakeObserver:
+            def schedule(self, handler, _path, recursive):
+                handler.files_in_use.add(song)
+
+            def start(self): ...
+
+            def stop(self): ...
+
+            def join(self): ...
+
+        monkeypatch.setattr(organizer, "Observer", FakeObserver)
+        organizer.watch_folder(tmp_path, duration_seconds=0.1)
+        assert (tmp_path / "Audio" / "song.mp3").exists()
+
+    def test_move_to_another_disk_still_works(self, tmp_path: Path, monkeypatch):
+        photo = tmp_path / "photo.jpg"
+        photo.write_text("pixels", encoding="utf-8")
+
+        def other_disk(_source, _target):
+            raise OSError(organizer.errno.EXDEV, "not the same device")
+
+        monkeypatch.setattr(Path, "rename", other_disk)
+        organizer.organize_single_file(photo, tmp_path)
+        assert (tmp_path / "Images" / "photo.jpg").read_text(encoding="utf-8") == "pixels"
+        assert not photo.exists()
+
 
 # ---------------------------------------------------------------------------
 # 06. Web Scraper (Offline BS4 Parsers for Quotes, Books, HN & CSV Export)
@@ -463,3 +527,40 @@ class TestProject07AIChatbot:
         assert session.history == []
         assert len(created) == 1
         assert created[0].closed is True
+
+
+class TestStreamlitPages:
+    """Open the pages in a new process, because the project folders have modules with the same names."""
+
+    OPEN_DASHBOARD = """
+from datetime import date
+from streamlit.testing.v1 import AppTest
+page = AppTest.from_file("dashboard.py", default_timeout=60).run()
+import db
+db.add_expense(str(date.today()), "Food & Dining", 999.0, "Expense of this month")
+for project in page.sidebar.radio[0].options:
+    page = page.sidebar.radio[0].set_value(project).run()
+    assert not page.exception, (project, [e.message for e in page.exception])
+    if project.startswith("01"):
+        assert "$999.00 / $200.00" in [m.value for m in page.metric]
+"""
+    OPEN_EXPENSE_APP = """
+from datetime import date
+from streamlit.testing.v1 import AppTest
+page = AppTest.from_string("import app; app.run_streamlit_ui()", default_timeout=60).run()
+assert not page.exception, [e.message for e in page.exception]
+assert any(date.today().strftime("%Y-%m") in s.value for s in page.subheader)
+"""
+
+    @pytest.mark.parametrize(
+        ("folder", "script"), [(".", OPEN_DASHBOARD), ("01_expense_tracker", OPEN_EXPENSE_APP)],
+        ids=["dashboard", "expense app"],
+    )
+    def test_pages_open_and_show_the_budget_of_this_month(self, tmp_path: Path, folder: str, script: str):
+        copy = tmp_path / "projects"
+        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", "*.db", "demo_downloads"))
+        env = {**os.environ, "PYTHONPATH": str(copy / folder), "PYTHONUTF8": "1"}
+        env.pop("ANTHROPIC_API_KEY", None)
+        run = subprocess.run([sys.executable, "-c", script], cwd=copy / folder, env=env,
+                             capture_output=True, text=True, encoding="utf-8", timeout=120)
+        assert run.returncode == 0, run.stderr[-2000:]

@@ -101,21 +101,21 @@ sequenceDiagram
 
 | Module Path | Lines | UI / Runtime Surface | Core Responsibilities & Key Symbols |
 | :--- | :---: | :--- | :--- |
-| ``dashboard.py`` | 166 | Streamlit Multi-App Hub | Injects `01..07` subdirectories into `sys.path` and provides a 7-option sidebar radio switcher unifying all 7 mini-projects in one browser UI. |
+| ``dashboard.py`` | 173 | Streamlit Multi-App Hub | Injects `01..07` subdirectories into `sys.path` and provides a 7-option sidebar radio switcher unifying all 7 mini-projects in one browser UI. |
 | ``run_all_demos.py`` | 48 | CLI Orchestrator | Executes all 7 project entry points sequentially with per-project CLI arguments via `subprocess.run` (`UTF-8` I/O enforced) and halts non-zero on failure. |
-| ``01_expense_tracker/db.py`` | 199 | SQLite + Pandas Engine | Manages `expenses` and `budgets` tables (`CHECK(amount >= 0)`), `ON CONFLICT(category) DO UPDATE` upserts, monthly/category SQL aggregations, `OK`/`WARNING`/`EXCEEDED` budget alerts, and sample seeding. |
-| ``01_expense_tracker/app.py`` | 145 | Streamlit + CLI + Matplotlib | Renders dual-panel horizontal bar + monthly trend charts (`Agg` backend) saved to `expense_report.png` (`--cli`) or interactive Streamlit forms. |
+| ``01_expense_tracker/db.py`` | 201 | SQLite + Pandas Engine | Manages `expenses` and `budgets` tables (`CHECK(amount >= 0)`), `ON CONFLICT(category) DO UPDATE` upserts, monthly/category SQL aggregations, `OK`/`WARNING`/`EXCEEDED` budget alerts, and sample seeding. |
+| ``01_expense_tracker/app.py`` | 146 | Streamlit + CLI + Matplotlib | Renders dual-panel horizontal bar + monthly trend charts (`Agg` backend) saved to `expense_report.png` (`--cli`) or interactive Streamlit forms. |
 | ``02_password_generator/generator.py`` | 86 | CSPRNG Utility | Generates passwords via `secrets.choice` + `secrets.SystemRandom().shuffle` guaranteeing >= 1 character per enabled pool, scores strength (`0..7`: `Weak`/`Medium`/`Strong`), and copies via `pyperclip`. |
 | ``02_password_generator/app.py`` | 103 | Tkinter Desktop GUI + CLI | Provides `Spinbox`/`Checkbutton` desktop interface with `root.clipboard_append` fallback when `pyperclip` is unavailable, plus `--cli --length` mode. |
 | ``03_quiz_app/quiz_engine.py`` | 76 | Quiz State Machine | Loads JSON question banks (`load_questions`), supports deterministic seeded shuffling (`random.Random(seed)`), tracks per-question history & explanations, and evaluates `>= 70.0%` pass threshold (`QuizSession`). |
-| ``03_quiz_app/app.py`` | 99 | Tkinter Desktop GUI + CLI | Interactive radio-button quiz window and deterministic `seed=42` `--cli` walkthrough over the 7-question ``questions.json`` bank. |
+| ``03_quiz_app/app.py`` | 100 | Tkinter Desktop GUI + CLI | Interactive radio-button quiz window and deterministic `seed=42` `--cli` walkthrough over the 7-question ``questions.json`` bank. |
 | ``04_weather_app/weather_service.py`` | 131 | Dual-Provider HTTP Client | Queries OpenWeather (`weather` + `forecast`) when `OPENWEATHER_API_KEY` is set, and transparently falls back to key-free Open-Meteo geocoding + 5-day WMO forecast (Open-Meteo); OpenWeather returns five forecast samples, not five days (`WMO_CODE_MAP`). |
 | ``04_weather_app/app.py`` | 55 | Streamlit + CLI | Displays live temperature, apparent temperature, humidity, wind speed (`km/h`), and 5-day forecast table (`--cli --city`). |
-| ``05_file_organizer/organizer.py`` | 120 | Filesystem + Watchdog Daemon | Maps extensions across 6 categories (`Images`, `Docs`, `Videos`, `Archives`, `Audio`, `Code` + `Others`), resolves filename collisions (`stem_1.ext`), supports `dry_run`, and runs real-time `watchdog.observers.Observer` (`AutoOrganizeHandler`). |
+| ``05_file_organizer/organizer.py`` | 159 | Filesystem + Watchdog Daemon | Maps extensions across 6 categories (`Images`, `Docs`, `Videos`, `Archives`, `Audio`, `Code` + `Others`), resolves filename collisions (`stem_1.ext`), supports `dry_run`, and runs real-time `watchdog.observers.Observer` (`AutoOrganizeHandler`). |
 | ``05_file_organizer/app.py`` | 31 | CLI Utility | Supports `--folder`, `--dry-run`, and `--watch` flags, defaulting to creating and sorting a 9-file `demo_downloads` directory. |
 | ``06_web_scraper/scraper.py`` | 93 | Requests / Selenium + BS4 | Fetches HTML via `requests` (custom `USER_AGENT`) or headless Chrome `selenium`, extracts structured dicts for Quotes, Books, and Hacker News (`[:15]`), and persists UTF-8 CSVs via Pandas (`save_to_csv`). |
 | ``06_web_scraper/app.py`` | 35 | CLI Utility | Dispatches `--target {books,quotes,hn}` and optional `--selenium` flag, writing CSVs under `06_web_scraper/output/`. |
-| ``07_ai_chatbot/chatbot.py`` | 62 | Anthropic SDK + Local Fallback | Maintains multi-turn `history: list[dict[str, str]]`, calls `Anthropic.messages.create` when `ANTHROPIC_API_KEY` is configured or `_local_smart_reply` offline, and exports JSON transcripts (`save_history`). |
+| ``07_ai_chatbot/chatbot.py`` | 68 | Anthropic SDK + Local Fallback | Maintains multi-turn `history: list[dict[str, str]]`, calls `Anthropic.messages.create` when `ANTHROPIC_API_KEY` is configured or `_local_smart_reply` offline, and exports JSON transcripts (`save_history`). |
 | ``07_ai_chatbot/app.py`` | 62 | Streamlit Chat UI + CLI | Renders `st.chat_message` history with sidebar clear button, or runs a 2-turn memory demonstration saving `chat_history.json` (`--cli`). |
 
 ---
@@ -139,4 +139,4 @@ sequenceDiagram
 python -m pytest -q
 ```
 
-The expense branch loads `01_expense_tracker/app.py` by exact file path and reports the active calendar month. Chat provider failures leave session history unchanged. Weather fallback still requires network access. File-organizer watch mode skips partial-download suffixes and also handles modified and renamed files, but it does not guarantee arbitrary producer completion; those remaining race conditions are documented in TECH_DEBT.md.
+The expense branch loads `01_expense_tracker/app.py` by exact file path and reports the active calendar month. Chat provider failures leave session history unchanged. Weather fallback still requires network access. File-organizer watch mode moves new files, but not files that another program still uses. TECH_DEBT.md section 5 gives the limits.

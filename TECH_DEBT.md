@@ -2,12 +2,12 @@
 
 ## Quality-pass resolutions (2026-12-22)
 
-- `dashboard.py` now loads the expense app by exact file path and uses the current month for budget alerts.
+- `dashboard.py` now loads the expense app by exact file path. The dashboard and the expense app show the budget alerts of the current month.
 - `ChatSession.send_message` now retains history only after a successful reply and closes live clients.
 - The quiz GUI rebuilds radio widgets for every question.
-- Watch mode now skips partial-download suffixes and handles created, modified, and moved events.
+- Watch mode now moves a new file only when no other program uses it. It ignores edits of files that were there before.
 
-The SQLite and remaining watch-race proposals below are historical design notes. Applied quality-pass changes should be validated with the test suite rather than reapplying these diffs.
+The proposals in sections 1 to 4 below are historical design notes. Applied quality-pass changes should be validated with the test suite rather than reapplying these diffs.
 
 Reviewed 2026-11-08 against current source. Exact 1-based source locations appear below. All diffs are complete proposals, not applied edits. This documentation-only crosscheck does not assert GUI or live-provider execution.
 
@@ -306,55 +306,17 @@ diff --git a/03_quiz_app/app.py b/03_quiz_app/app.py
 
 Validation: Use two-option and five-option questions. Confirm widget count, empty initial selection and unchanged scoring. This needs Tkinter interaction or a faithful widget adapter; Python syntax checks alone do not establish GUI behavior.
 
-## 5. Handle download rename events and expected filesystem races
+## 5. Watch mode and files that are still in use
 
-Location: `05_file_organizer/organizer.py:91-99`. A fixed 0.1-second sleep does not prove that a producer finished writing. Partial download suffixes can be moved, while a locked or vanished file raises on the observer thread. The bounded mitigation below skips known partial suffixes, catches expected filesystem failures, and handles the final rename plus subsequent modification events. It does not establish a completion protocol for arbitrary writers, remove the observer-thread sleep, or guarantee retries if no later event arrives. A queued worker and producer completion signal remain separate concurrency work.
+Location: `05_file_organizer/organizer.py` (`_move_file`, `AutoOrganizeHandler`, `watch_folder`). Applied on 2026-12-22.
 
-```diff
-diff --git a/05_file_organizer/organizer.py b/05_file_organizer/organizer.py
---- a/05_file_organizer/organizer.py
-+++ b/05_file_organizer/organizer.py
-@@ -88,15 +88,32 @@
-         super().__init__()
-         self.watch_dir = Path(watch_dir)
- 
-+    def _organize_event_path(self, path):
-+        src_path = Path(path)
-+        if src_path.suffix.lower() in {".crdownload", ".part", ".tmp"}:
-+            return
-+        if src_path.parent.resolve() != self.watch_dir.resolve():
-+            return
-+        time.sleep(0.1)
-+        try:
-+            res = organize_single_file(src_path, self.watch_dir)
-+        except OSError as exc:
-+            print(f"  [Watchdog] Deferred {src_path.name}: {exc}")
-+            return
-+        if res:
-+            print(f"  [Watchdog] Auto-moved {res['file']} -> {res['destination']}")
-+
-     def on_created(self, event):
--        if event.is_directory:
--            return
--        src_path = Path(event.src_path)
--        if src_path.parent.resolve() == self.watch_dir.resolve():
--            time.sleep(0.1)
--            res = organize_single_file(src_path, self.watch_dir)
--            if res:
--                print(f"  [Watchdog] Auto-moved {res['file']} -> {res['destination']}")
-+        if not event.is_directory:
-+            self._organize_event_path(event.src_path)
-+
-+    def on_modified(self, event):
-+        if not event.is_directory:
-+            self._organize_event_path(event.src_path)
-+
-+    def on_moved(self, event):
-+        if not event.is_directory:
-+            self._organize_event_path(event.dest_path)
- 
- 
- def watch_folder(folder_path: Path, duration_seconds: float | None = None) -> None:
-```
+- Watch mode moves a new file with `Path.rename`. On Windows, this raises `PermissionError` while another program uses the file. The file stays in place, and watch mode tries again each 0.25 seconds.
+- `shutil.move` made a partial copy at each try. In a test, one slowly written video became five partial copies.
+- Files that end in `.crdownload`, `.part` or `.tmp` stay in place. The rename to the final name starts the move.
+- There is no `on_modified` handler. With that handler, `watch_folder` moved an existing document when the user edited it.
 
-Validation: Deliver created-partial, renamed-final, locked-file and vanished-file events in temporary directories. Confirm partial files remain, final rename is processed and errors leave the observer alive. Use a synthetic writer to evaluate the remaining completion race before relying on watch mode for critical data.
+Limits:
+
+- The one-time scan (`organize_folder`) stops with `PermissionError` at the first file in use. The files after it stay in place. No partial copy is left.
+- A program that closes a file and opens it again can find that the file has moved.
+- Linux and macOS permit the rename of an open file. The behavior there was not tested.

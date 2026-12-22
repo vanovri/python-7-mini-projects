@@ -1,3 +1,4 @@
+import errno
 import shutil
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ CATEGORY_EXTENSIONS: Dict[str, List[str]] = {
     "Audio": [".mp3", ".wav", ".flac", ".ogg", ".m4a"],
     "Code": [".py", ".js", ".ts", ".html", ".css", ".json", ".sql"],
 }
+PARTIAL_DOWNLOAD_SUFFIXES = {".crdownload", ".part", ".tmp"}
 
 
 def get_category_for_extension(ext: str) -> str:
@@ -21,6 +23,16 @@ def get_category_for_extension(ext: str) -> str:
         if ext_lower in extensions:
             return category
     return "Others"
+
+
+def _move_file(source: Path, target: Path) -> None:
+    """Move a file. If another program still writes it, raise PermissionError and leave no partial copy."""
+    try:
+        source.rename(target)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.move(str(source), str(target))  # the category folder is on another disk
 
 
 def organize_single_file(file_path: Path, base_folder: Path, dry_run: bool = False) -> Dict[str, Any] | None:
@@ -38,7 +50,7 @@ def organize_single_file(file_path: Path, base_folder: Path, dry_run: bool = Fal
 
     if not dry_run:
         target_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(file_path), str(target_path))
+        _move_file(file_path, target_path)
 
     return {
         "file": file_path.name,
@@ -84,36 +96,45 @@ def create_demo_messy_folder(demo_dir: Path) -> Path:
 
 
 class AutoOrganizeHandler(FileSystemEventHandler):
+    """Move each new file. A file that is still in use stays in place until `retry_files_in_use` can move it."""
+
     def __init__(self, watch_dir: Path) -> None:
         super().__init__()
         self.watch_dir = Path(watch_dir)
+        self.files_in_use: set[Path] = set()
 
-    def _organize_event_path(self, path) -> None:
-        src_path = Path(path)
-        if src_path.suffix.lower() in {".crdownload", ".part", ".tmp"}:
+    def on_created(self, event):
+        if not event.is_directory:
+            self._organize_new_file(Path(event.src_path))
+
+    def on_moved(self, event):
+        if not event.is_directory:
+            self._organize_new_file(Path(event.dest_path))
+
+    def retry_files_in_use(self) -> None:
+        for src_path in list(self.files_in_use):
+            self._try_to_move(src_path)
+
+    def _organize_new_file(self, src_path: Path) -> None:
+        if src_path.suffix.lower() in PARTIAL_DOWNLOAD_SUFFIXES:
             return
         if src_path.parent.resolve() != self.watch_dir.resolve():
             return
         time.sleep(0.1)
+        self._try_to_move(src_path)
+
+    def _try_to_move(self, src_path: Path) -> None:
         try:
             res = organize_single_file(src_path, self.watch_dir)
-        except OSError as exc:
-            print(f"  [Watchdog] Deferred {src_path.name}: {exc}")
+        except PermissionError:
+            self.files_in_use.add(src_path)
             return
+        except OSError as exc:
+            print(f"  [Watchdog] Could not move {src_path.name}: {exc}")
+            res = None
+        self.files_in_use.discard(src_path)
         if res:
             print(f"  [Watchdog] Auto-moved {res['file']} -> {res['destination']}")
-
-    def on_created(self, event):
-        if not event.is_directory:
-            self._organize_event_path(event.src_path)
-
-    def on_modified(self, event):
-        if not event.is_directory:
-            self._organize_event_path(event.src_path)
-
-    def on_moved(self, event):
-        if not event.is_directory:
-            self._organize_event_path(event.dest_path)
 
 
 def watch_folder(folder_path: Path, duration_seconds: float | None = None) -> None:
@@ -128,6 +149,7 @@ def watch_folder(folder_path: Path, duration_seconds: float | None = None) -> No
         start = time.time()
         while True:
             time.sleep(0.25)
+            event_handler.retry_files_in_use()
             if duration_seconds is not None and (time.time() - start) >= duration_seconds:
                 break
     except KeyboardInterrupt:

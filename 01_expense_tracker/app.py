@@ -114,9 +114,10 @@ def run_streamlit_ui() -> None:
                 st.rerun()
 
     st.divider()
-    alerts = check_budget_alerts("2026-10")
+    active_month = date.today().strftime("%Y-%m")
+    alerts = check_budget_alerts(active_month)
     if alerts:
-        st.subheader("🎯 Budget Alerts (2026-10)")
+        st.subheader(f"🎯 Budget Alerts ({active_month})")
         cols = st.columns(len(alerts))
         for idx, a in enumerate(alerts):
             delta_color = "inverse" if a["status"] == "EXCEEDED" else "normal"
